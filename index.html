@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DBZ: Dynamic Beam Sync & Stun</title>
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <style>
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; position: fixed; font-family: 'Arial Black', sans-serif; touch-action: none; }
+        #arena { width: 100%; height: 100%; background: radial-gradient(circle, #1a2a6c, #000); overflow: hidden; position: relative; }
+        #ground { position: absolute; bottom: 0; width: 100%; height: 18%; background: #221100; border-top: 4px solid #443311; z-index: 10; }
+
+        /* --- NEW INTERFACE CSS --- */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 2000; display: flex; justify-content: center; align-items: center;
+            background: rgba(0, 0, 0, 0.85); transition: 0.5s;
+        }
+        .menu-box {
+            text-align: center; padding: 40px; border: 4px solid #f80; border-radius: 20px;
+            background: #111; box-shadow: 0 0 30px #f80;
+        }
+        .menu-title { color: #fff; font-size: 40px; text-shadow: 3px 3px #f00; margin-bottom: 30px; }
+        .menu-btn {
+            display: block; width: 220px; padding: 15px; margin: 10px auto;
+            font-size: 20px; font-weight: bold; cursor: pointer; border-radius: 10px;
+            border: none; text-transform: uppercase; transition: 0.3s;
+        }
+        .start-btn { background: #f80; color: #fff; }
+        .start-btn:hover { background: #fff; color: #f80; transform: scale(1.1); }
+        .quit-btn { background: #444; color: #bbb; }
+        .hidden { display: none !important; }
+        /* ------------------------- */
+
+        .char-container { position: absolute; width: 50px; height: 110px; z-index: 50; transform: translate(-50%, 0); pointer-events: none; }
+        .flip-box { width: 100%; height: 100%; position: relative; }
+        
+        /* CHARACTER DESIGN */
+        .head { width: 22px; height: 26px; border-radius: 35%; border: 2px solid #000; position: absolute; top: 0; left: 14px; background: #ffdbac; z-index: 15; }
+        .eye-socket { position: absolute; top: 9px; width: 100%; display: flex; justify-content: space-around; padding: 0 4px; }
+        .eye { width: 4px; height: 4px; background: #000; border-radius: 50%; }
+        .body { width: 20px; height: 40px; position: absolute; top: 26px; left: 15px; border-radius: 4px; border: 2px solid #000; z-index: 10; }
+        .arm { width: 24px; height: 9px; background: #ffdbac; border: 2px solid #000; position: absolute; border-radius: 10px; transform-origin: left center; }
+        .arm-back { top: 32px; left: 15px; z-index: 5; filter: brightness(0.8); transform: rotate(80deg); }
+        .arm-front { top: 35px; left: 18px; z-index: 20; transform: rotate(45deg); transition: 0.1s; }
+        .leg { width: 10px; height: 32px; border: 2px solid #000; position: absolute; top: 62px; border-radius: 4px; z-index: 8; transform-origin: top center; }
+        .leg-back { left: 14px; filter: brightness(0.8); }
+        .leg-front { left: 18px; }
+
+        /* DIZZY / STUN EFFECT */
+        .stunned { animation: shake 0.1s infinite; filter: saturate(0.5) brightness(1.2); }
+        .stunned .eye { background: red !important; width: 6px; height: 2px; border-radius: 0; }
+        @keyframes shake { 0% { transform: translate(2px, 2px); } 50% { transform: translate(-2px, -2px); } 100% { transform: translate(2px, -2px); } }
+
+        /* ANIMATIONS */
+        .walking .leg-front { animation: legWalk 0.2s infinite alternate ease-in-out; }
+        .walking .leg-back { animation: legWalk 0.2s infinite alternate-reverse ease-in-out; }
+        @keyframes legWalk { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
+        .punching .arm-front { animation: punchAnim 0.15s forwards; }
+        @keyframes punchAnim { 0% { width: 24px; } 50% { width: 45px; transform: rotate(0deg); background: #fff; } 100% { width: 24px; } }
+        
+        .aura { position: absolute; width: 90px; height: 130px; top: -15px; left: -20px; border-radius: 50%; opacity: 0; pointer-events: none; z-index: 1; transition: 0.2s; }
+        .charging-ki .aura { opacity: 0.7; animation: flicker 0.1s infinite; }
+        @keyframes flicker { 0% { transform: scale(1); } 100% { transform: scale(1.1); } }
+
+        /* SKILL Poses */
+        .charging-skill .arm-front, .charging-skill .arm-back { transform: rotate(230deg) !important; left: 10px !important; }
+        .unleashing .arm-front, .unleashing .arm-back { transform: rotate(0deg) !important; left: 25px !important; width: 38px !important; }
+
+        /* BEAMS */
+        .beam { position: absolute; height: 22px; display: none; z-index: 45; border: 3px solid #fff; border-radius: 20px; pointer-events: none; }
+        .beam-blue { background: #0cf; box-shadow: 0 0 30px #0cf; }
+        .beam-purple { background: #d0f; box-shadow: 0 0 30px #d0f; }
+        .beam-super { background: #ff0 !important; box-shadow: 0 0 50px #ff0 !important; height: 50px; }
+
+        /* UI */
+        #hud { position: absolute; top: 10px; width: 100%; display: flex; justify-content: space-around; z-index: 100; }
+        .stats { width: 42%; }
+        .bar-bg { width: 100%; height: 14px; background: #111; border: 2px solid #fff; border-radius: 7px; overflow: hidden; }
+        .hp { height: 100%; background: #0f0; transition: width 0.1s; }
+        .ki-bar { height: 6px; background: #0cf; width: 0%; margin-top: 4px; border-radius: 3px; }
+        #controls { position: absolute; bottom: 15px; width: 100%; display: flex; justify-content: space-between; padding: 0 15px; z-index: 1000; }
+        .act-circle { width: 70px; height: 70px; border-radius: 50%; background: #f80; border: 3px solid #fff; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="menu-box">
+            <div class="menu-title">STICKMAN Z<br>WARRIORS</div>
+            <button class="menu-btn start-btn" onclick="startBattle()">Start Battle</button>
+            <button class="menu-btn quit-btn" onclick="quitGame()">Quit</button>
+            <p style="color: #666; font-size: 12px; margin-top: 20px;">ESC to Pause</p>
+        </div>
+    </div>
+
+    <div id="arena">
+        <div id="hud">
+            <div class="stats"><div class="bar-bg"><div id="hp1" class="hp" style="width:100%"></div></div><div class="ki-bar" id="ki1"></div></div>
+            <div class="stats"><div class="bar-bg"><div id="hp2" class="hp" style="width:100%; background:#f00"></div></div><div class="ki-bar" id="ki2" style="background:#d0f"></div></div>
+        </div>
+
+        <div id="beam1" class="beam"></div>
+        <div id="beam2" class="beam beam-purple"></div>
+
+        <div id="p1" class="char-container" style="left: 20%; bottom: 18%;">
+            <div id="ch1" style="position:absolute; top:-35px; width:100%; text-align:center; color:#fff;"></div>
+            <div class="aura" style="background: radial-gradient(circle, #0cf, transparent);"></div>
+            <div id="flip1" class="flip-box">
+                <div id="sphere1" style="position:absolute; border-radius:50%; background:#fff; display:none; z-index:60; transform:translate(-50%,-50%); top:40px; left:5px; box-shadow:0 0 30px #0cf;"></div>
+                <div class="head"><div class="eye-socket"><div class="eye"></div><div class="eye"></div></div></div>
+                <div class="body" style="background:#ff8c00"></div>
+                <div class="arm arm-back"></div><div class="arm arm-front"></div>
+                <div class="leg leg-back" style="background:#ff8c00"></div><div class="leg leg-front" style="background:#ff8c00"></div>
+            </div>
+        </div>
+
+        <div id="p2" class="char-container" style="left: 80%; bottom: 18%;">
+            <div id="ch2" style="position:absolute; top:-35px; width:100%; text-align:center; color:#fff;"></div>
+            <div class="aura" style="background: radial-gradient(circle, #d0f, transparent);"></div>
+            <div id="flip2" class="flip-box">
+                <div id="sphere2" style="position:absolute; border-radius:50%; background:#fff; display:none; z-index:60; transform:translate(-50%,-50%); top:40px; left:5px; box-shadow:0 0 30px #d0f;"></div>
+                <div class="head"><div class="eye-socket"><div class="eye"></div><div class="eye"></div></div></div>
+                <div class="body" style="background:#00008b"></div>
+                <div class="arm arm-back"></div><div class="arm arm-front"></div>
+                <div class="leg leg-back" style="background:#fff"></div><div class="leg leg-front" style="background:#fff"></div>
+            </div>
+        </div>
+
+        <div id="ground"></div>
+
+        <div id="controls">
+            <div>
+                <div class="act-circle" style="width:100px; height:40px; background:#0cf; color:#000; margin-bottom:10px;" ontouchstart="chargingKi=true" ontouchend="chargingKi=false">CHARGE</div>
+                <div style="display: grid; grid-template-columns: repeat(3, 55px); gap: 10px;">
+                    <div></div><div class="act-circle" ontouchstart="vy=3.5" ontouchend="vy=0">↑</div><div></div>
+                    <div class="act-circle" ontouchstart="vx=-3.5" ontouchend="vx=0">←</div><div class="act-circle" ontouchstart="vy=-3.5" ontouchend="vy=0">↓</div><div class="act-circle" ontouchstart="vx=3.5" ontouchend="vx=0">→</div>
+                </div>
+            </div>
+            <div style="display:flex; flex-direction: column; gap: 10px;">
+                <div class="act-circle" ontouchstart="handleSkillStart()" ontouchend="releaseSkill()">SKILL</div>
+                <div class="act-circle" ontouchstart="atk()" style="background:#444;">PUNCH</div>
+            </div>
+        </div>
+    </div>
+
+<script>
+    /* --- NEW INTERFACE JAVASCRIPT --- */
+    let gameRunning = false;
+    function startBattle() {
+        document.getElementById('ui-layer').classList.add('hidden');
+        gameRunning = true;
+    }
+    function quitGame() {
+        if(confirm("Exit the battle?")) window.location.href = "about:blank";
+    }
+    window.addEventListener('keydown', (e) => {
+        if(e.key === "Escape") {
+            gameRunning = false;
+            document.getElementById('ui-layer').classList.remove('hidden');
+        }
+    });
+    /* ------------------------------- */
+
+    let x1=20, y1=18, x2=80, y2=18, h1=100, h2=100, k1=50, k2=50;
+    let vx=0, vy=0, chargingKi=false, skillCharge=0, isChargingSkill=false;
+    let b1Active=false, b1Super=false, b1W=0, b2Active=false, b2W=0;
+    let s1=false, s2=false, gameOver=false, hitsTaken=0, vegBusy=false;
+    let vegState = 0; 
+
+    function handleSkillStart() {
+        if(!gameRunning || k1 < 30 || b1Active || s1 || gameOver) return;
+        isChargingSkill = true; skillCharge = 0;
+        document.getElementById('p1').classList.add('charging-skill');
+        document.getElementById('sphere1').style.display = "block";
+    }
+
+    function releaseSkill() {
+        if(!isChargingSkill) return;
+        isChargingSkill = false;
+        document.getElementById('p1').classList.remove('charging-skill');
+        document.getElementById('sphere1').style.display = "none";
+        document.getElementById('ch1').innerText = "";
+        if(skillCharge < 15) return;
+        b1Active = true; b1W = 0; b1Super = skillCharge >= 100; k1 -= 30;
+        const b = document.getElementById('beam1');
+        b.className = b1Super ? "beam beam-super" : "beam beam-blue";
+        b.style.display = "block";
+        document.getElementById('p1').classList.add('unleashing');
+        setTimeout(() => document.getElementById('p1').classList.remove('unleashing'), 600);
+    }
+
+    function atk() {
+        if(!gameRunning || s1 || isChargingSkill || b1Active || gameOver) return;
+        document.getElementById('p1').classList.add('punching');
+        setTimeout(() => document.getElementById('p1').classList.remove('punching'), 150);
+        if(Math.abs(x1-x2) < 14 && Math.abs(y1-y2) < 12) { 
+            h2 -= 5; hitsTaken++; x2 += (x2 > x1 ? 4 : -4); 
+            stun(2, 500);
+        }
+    }
+
+    function stun(n, time) {
+        if(n===1) { 
+            s1=true; document.getElementById('p1').classList.add('stunned'); 
+            setTimeout(()=>{s1=false; document.getElementById('p1').classList.remove('stunned')}, time); 
+        } else { 
+            s2=true; document.getElementById('p2').classList.add('stunned'); 
+            setTimeout(()=>{s2=false; document.getElementById('p2').classList.remove('stunned')}, time); 
+        }
+    }
+
+    setInterval(() => {
+        if(gameOver || !gameRunning) return; // Only update if gameRunning is true
+        let right = x1 < x2;
+
+        if(!s1 && !isChargingSkill && !b1Active) {
+            x1 += vx; y1 += vy;
+            if(vx !== 0 || vy !== 0) document.getElementById('p1').classList.add('walking'); else document.getElementById('p1').classList.remove('walking');
+        }
+        if(chargingKi && k1 < 100) { k1 += 1.2; document.getElementById('p1').classList.add('charging-ki'); } 
+        else { document.getElementById('p1').classList.remove('charging-ki'); }
+        if(isChargingSkill) {
+            skillCharge = Math.min(100, skillCharge + 3);
+            document.getElementById('ch1').innerText = Math.floor(skillCharge) + "%";
+            let sz = 15 + (skillCharge/2);
+            document.getElementById('sphere1').style.width = sz+"px"; document.getElementById('sphere1').style.height = sz+"px";
+        }
+
+        if(!s2 && !vegBusy && !b2Active) {
+            let dist = Math.abs(x1-x2);
+            if(hitsTaken >= 3) {
+                vegBusy = true; hitsTaken = 0;
+                let c = 0; let dir = x2 > x1 ? 1 : -1;
+                let t = setInterval(() => { x2 += dir * 6; c++; if(c > 12) { clearInterval(t); vegBusy = false; vegState = 1; } }, 20);
+            } 
+            else if(vegState === 1 || k2 < 30) {
+                document.getElementById('p2').classList.add('charging-ki');
+                k2 += 1.6; if(k2 >= 95) { vegState = 2; document.getElementById('p2').classList.remove('charging-ki'); }
+            }
+            else if(vegState === 2) {
+                if(dist < 65) { x2 += (x2 > x1 ? 3 : -3); document.getElementById('p2').classList.add('walking'); }
+                else {
+                    document.getElementById('p2').classList.remove('walking');
+                    vegBusy = true; document.getElementById('p2').classList.add('charging-skill');
+                    document.getElementById('sphere2').style.display = "block";
+                    let vC = 0;
+                    let vI = setInterval(() => {
+                        vC += 5; let sz = 15 + (vC/2); document.getElementById('sphere2').style.width = sz+"px"; document.getElementById('sphere2').style.height = sz+"px";
+                        if(vC >= 90 || s2) {
+                            clearInterval(vI); document.getElementById('p2').classList.remove('charging-skill');
+                            document.getElementById('sphere2').style.display = "none";
+                            if(!s2) {
+                                b2Active = true; b2W = 0; k2 -= 40;
+                                document.getElementById('beam2').style.display = "block";
+                                document.getElementById('p2').classList.add('unleashing');
+                                setTimeout(() => { document.getElementById('p2').classList.remove('unleashing'); vegBusy = false; vegState = 0; }, 600);
+                            } else vegBusy = false;
+                        }
+                    }, 40);
+                }
+            }
+            else {
+                if(dist > 12) { x2 += (x1 > x2 ? 2.3 : -2.3); y2 += (y1 > y2 ? 1.5 : -1.5); document.getElementById('p2').classList.add('walking'); }
+                else {
+                    document.getElementById('p2').classList.remove('walking');
+                    if(Math.random() < 0.1) { document.getElementById('p2').classList.add('punching'); h1 -= 4; x1 += (x1 > x2 ? 4 : -4); setTimeout(() => document.getElementById('p2').classList.remove('punching'), 150); }
+                    if(Math.random() < 0.02) vegState = 2;
+                }
+            }
+        }
+
+        if(b1Active) {
+            let b = document.getElementById('beam1');
+            b1W += 9; b.style.width = b1W + "%";
+            let hY = y1 + 7.5; 
+            if(b1Super) hY -= 2; 
+            b.style.bottom = hY + "%";
+            if(right) b.style.left = (x1 + 8) + "%"; 
+            else b.style.left = (x1 - 8 - b1W) + "%";
+            if(b1W > 100) { b1Active = false; b.style.display = "none"; }
+            if(!s2 && Math.abs(y1-y2) < 14 && b1W > Math.abs(x1-x2) - 8) {
+                h2 -= (b1Super ? 40 : 25);
+                b1Active = false; b.style.display = "none";
+                x2 += (x2 > x1 ? 15 : -15);
+                stun(2, 2000);
+            }
+        }
+
+        if(b2Active) {
+            let b = document.getElementById('beam2');
+            b2W += 9; b.style.width = b2W + "%";
+            b.style.bottom = (y2 + 7.5) + "%";
+            if(x2 < x1) b.style.left = (x2 + 8) + "%"; 
+            else b.style.left = (x2 - 8 - b2W) + "%";
+            if(b2W > 100) { b2Active = false; b.style.display = "none"; }
+            if(!s1 && Math.abs(y1-y2) < 14 && b2W > Math.abs(x1-x2) - 8) {
+                h1 -= 30;
+                b2Active = false; b.style.display = "none";
+                x1 += (x1 > x2 ? 15 : -15);
+                stun(1, 2000);
+            }
+        }
+
+        x1 = Math.max(5, Math.min(95, x1)); x2 = Math.max(5, Math.min(95, x2));
+        y1 = Math.max(18, Math.min(85, y1)); y2 = Math.max(18, Math.min(85, y2));
+        document.getElementById('p1').style.left = x1 + "%"; document.getElementById('p1').style.bottom = y1 + "%";
+        document.getElementById('p2').style.left = x2 + "%"; document.getElementById('p2').style.bottom = y2 + "%";
+        document.getElementById('flip1').style.transform = right ? "scaleX(1)" : "scaleX(-1)";
+        document.getElementById('flip2').style.transform = x2 < x1 ? "scaleX(1)" : "scaleX(-1)";
+        document.getElementById('hp1').style.width = Math.max(0, h1) + "%"; document.getElementById('hp2').style.width = Math.max(0, h2) + "%";
+        document.getElementById('ki1').style.width = k1 + "%"; document.getElementById('ki2').style.width = k2 + "%";
+        if((h1 <= 0 || h2 <= 0) && !gameOver) { gameOver = true; alert(h1<=0?"VEGETA WINS":"GOKU WINS"); location.reload(); }
+    }, 30);
+</script>
+</body>
+</html>
